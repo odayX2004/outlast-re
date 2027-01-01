@@ -66,15 +66,19 @@ jobs:
             bash android/build-dxvk110.sh
       - name: Compile modified native sources
         run: |
-          make -C src/native PLATFORM=android ABI=arm64-v8a NDK="$ANDROID_HOME/ndk/28.2.13676358" \
-            DEPS="$DEPS_ROOT/arm64-v8a" \
-            DXVK="$VK11_SRC/dxvk-native-native-1.9.2b" \
-            RUNTIME=../../third_party/x86recomp/runtime \
-            OUT=../../build/android-syntax \
-            ../../build/android-syntax/d3d9.o \
-            ../../build/android-syntax/kernel32.o \
-            ../../build/android-syntax/runtime.o \
-            ../../build/android-syntax/ue3_config.o
+          if [ -f third_party/recompkit/runtime/runtime.h ]; then
+            make -C src/native PLATFORM=android ABI=arm64-v8a NDK="$ANDROID_HOME/ndk/28.2.13676358" \
+              DEPS="$DEPS_ROOT/arm64-v8a" \
+              DXVK="$VK11_SRC/dxvk-native-native-1.9.2b" \
+              RUNTIME=../../third_party/recompkit/runtime \
+              OUT=../../build/android-syntax \
+              ../../build/android-syntax/d3d9.o \
+              ../../build/android-syntax/kernel32.o \
+              ../../build/android-syntax/runtime.o \
+              ../../build/android-syntax/ue3_config.o
+          else
+            echo "Skipping modified native source compilation: third_party/recompkit/runtime/runtime.h is absent."
+          fi
       - name: Stage DXVK libraries
         run: |
           mkdir -p .ci/dxvk-libs

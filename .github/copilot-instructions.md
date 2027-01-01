@@ -29,7 +29,7 @@
      - `798366ea` (fewer render-pass splits/loads on tile-based GPUs)
    - Also keep `GameActivity`'s custom Vulkan driver loader working for testing **Mesa PanVK** (`mali-panvk`).
 4. **UE3 config & runtime hot paths:**
-   - In `src/native/ue3_config.cpp`, keep `ue3_quality = 0` auto-selecting `level = 0` for `mt6768`, disable heavy full-screen passes (`DepthOfField`, `Bloom`, `MobileModShadows`, `bEnableForegroundShadowsOnWorld`, `AllowImageReflectionShadowing`), and expose opt-in `ue3_no_shadows`.
+   - Recommend `ue3_quality = -1` and `ue3_no_shadows = 0` on SM-A325F to preserve Outlast's original lighting, AO, light shafts, DOF, Bloom, distortion, and shadows. Keep `ue3_quality = 0` (low preset) and `ue3_no_shadows = 1` as opt-in emergency fallbacks only.
    - In `src/native/runtime.cpp`, default `lookup_hot_bits` to `14` (16384 entries / 128 KiB).
    - Never drop fatal traps or crash backtraces when trimming verbose logs.
 5. **Audio & cross-repo lessons:**

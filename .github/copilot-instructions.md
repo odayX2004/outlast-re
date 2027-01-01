@@ -3,7 +3,7 @@
 ## Project & Target Hardware
 - Upstream base: `VinTeRuS/outlast-re` (branch `worktree-bringup`): static x86→ARM64 recompilation of *Outlast* (2013, UE3) with a lightweight Win32/D3D9 host, SDL2, FAudio, and DXVK.
 - Primary test device: **Samsung Galaxy A32 4G (`SM-A325F`)** — MediaTek Helio G80 (`mt6768`, 2× Cortex-A75 + 6× Cortex-A55), **Mali-G52 MC2** (Vulkan 1.1.131, no native BC/DXT, supports ASTC 4×4 LDR), 7671 MB RAM, Android 13.
-- Shared game files live in **`/sdcard/Outlast`** (never break compatibility with this shared path or require duplicating PC assets).
+- Shared game files live in **`/sdcard/Outlast`**, readable by both this fork and the original APK; keep that path compatible and never require duplicating PC assets.
 
 ## Side-by-Side Installation Rule (CRITICAL)
 - Keep this fork installable **alongside** the original `com.outlastre.game` APK:
@@ -29,7 +29,7 @@
      - `798366ea` (fewer render-pass splits/loads on tile-based GPUs)
    - Also keep `GameActivity`'s custom Vulkan driver loader working for testing **Mesa PanVK** (`mali-panvk`).
 4. **UE3 config & runtime hot paths:**
-   - In `src/native/ue3_config.cpp`, keep `ue3_quality = 0` auto-selecting `level = 0` for `mt6768`, disable heavy full-screen passes (`DepthOfField`, `Bloom`, `MobileModShadows`, `bEnableForegroundShadowsOnWorld`, `AllowImageReflectionShadowing`), and expose opt-in `ue3_no_shadows`.
+   - Recommend `ue3_quality = -1` and `ue3_no_shadows = 0` on SM-A325F to preserve Outlast's original lighting, AO, light shafts, DOF, Bloom, distortion, and shadows. Keep `ue3_quality = 0` (low preset) and `ue3_no_shadows = 1` as opt-in emergency fallbacks only.
    - In `src/native/runtime.cpp`, default `lookup_hot_bits` to `14` (16384 entries / 128 KiB).
    - Never drop fatal traps or crash backtraces when trimming verbose logs.
 5. **Audio & cross-repo lessons:**

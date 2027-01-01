@@ -74,7 +74,7 @@ def main():
         for fn, cnt in per.most_common(40):
             print(f"  {100.0 * cnt / max(total, 1):5.1f}%  {fn}")
         names_by_tid = {}
-        pid = adb(a.serial, "shell", "pidof", "com.outlastre.game").strip()
+        pid = adb(a.serial, "shell", "pidof", "com.outlastre.mali").strip()
         if pid:
             for row in adb(a.serial, "shell", "ps", "-T", "-p", pid).splitlines()[1:]:
                 p = row.split()

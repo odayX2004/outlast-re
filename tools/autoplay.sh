@@ -17,7 +17,7 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-PKG=com.outlastre.game
+PKG=com.outlastre.mali
 D=/sdcard/Android/data/$PKG/files
 OUT=$ROOT/build/tmp/autoplay/$(date +%m%d-%H%M%S)
 mkdir -p "$OUT"

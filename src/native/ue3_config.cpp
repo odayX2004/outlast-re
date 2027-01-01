@@ -214,6 +214,16 @@ void ApplyUe3Config(int width, int height) {
             for (const char* k : {"DropParticleDistortion", "bAllowDownsampledTranslucency", "CompositeDynamicLights"})
                 Put(f, s, k, "True");
         }
+        if (level == 0) {
+            for (const char* k : {"DepthOfField", "Bloom", "bEnableForegroundShadowsOnWorld",
+                                  "AllowImageReflectionShadowing", "MobileModShadows"})
+                Put(f, s, k, "False");
+            Put(f, s, "ShadowFilterRadius", "1");
+            if (SettingInt("ue3_no_shadows", 0) != 0) {
+                Put(f, s, "DynamicShadows", "False");
+                Put(f, s, "LightEnvironmentShadows", "False");
+            }
+        }
     }
     Write(sys, f);
 

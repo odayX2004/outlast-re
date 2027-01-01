@@ -71265,3 +71265,161 @@ diff -ruN -x lib -x lib32 -x '*.orig' a/src/wsi/wsi_window.h b/src/wsi/wsi_windo
 +  bool isWindow(HWND hWindow);
 +}
 \ No newline at end of file
+
+--- a/src/d3d9/d3d9_device.cpp
++++ b/src/d3d9/d3d9_device.cpp
+@@ -3931,0 +3932 @@
++    enabled.core.features.textureCompressionASTC_LDR = supported.core.features.textureCompressionASTC_LDR;
+--- a/src/d3d9/d3d9_format.cpp
++++ b/src/d3d9/d3d9_format.cpp
+@@ -223,0 +224,5 @@
++      case D3D9Format::AS44: return {
++        VK_FORMAT_ASTC_4x4_UNORM_BLOCK,
++        VK_FORMAT_ASTC_4x4_SRGB_BLOCK,
++        VK_IMAGE_ASPECT_COLOR_BIT };
++
+--- a/src/d3d9/d3d9_format.h
++++ b/src/d3d9/d3d9_format.h
+@@ -83,0 +84 @@
++    AS44 = MAKEFOURCC('A', 'S', '4', '4'),
+--- a/src/d3d9/d3d9_names.cpp
++++ b/src/d3d9/d3d9_names.cpp
+@@ -76,0 +77 @@
++      ENUM_NAME(D3D9Format::AS44);
+--- a/src/dxvk/dxvk_format.cpp
++++ b/src/dxvk/dxvk_format.cpp
+@@ -10 +10 @@
+-  const std::array<DxvkFormatInfo, 152> g_formatInfos = {{
++  const std::array<DxvkFormatInfo, 154> g_formatInfos = {{
+@@ -563,0 +564,11 @@
++    // VK_FORMAT_ASTC_4x4_UNORM_BLOCK
++    { 16, RGBA, VK_IMAGE_ASPECT_COLOR_BIT,
++      DxvkFormatFlag::BlockCompressed,
++      VkExtent3D { 4, 4, 1 } },
++
++    // VK_FORMAT_ASTC_4x4_SRGB_BLOCK
++    { 16, RGBA, VK_IMAGE_ASPECT_COLOR_BIT,
++      DxvkFormatFlags(
++        DxvkFormatFlag::BlockCompressed,
++        DxvkFormatFlag::ColorSpaceSrgb),
++      VkExtent3D { 4, 4, 1 } },
+@@ -567 +578 @@
+-  const std::array<std::pair<VkFormat, VkFormat>, 4> g_formatGroups = {{
++  const std::array<std::pair<VkFormat, VkFormat>, 5> g_formatGroups = {{
+@@ -571,0 +583 @@
++    { VK_FORMAT_ASTC_4x4_UNORM_BLOCK,       VK_FORMAT_ASTC_4x4_SRGB_BLOCK       },
+--- a/src/dxvk/dxvk_memory.cpp
++++ b/src/dxvk/dxvk_memory.cpp
+@@ -496,0 +497,5 @@
++  bool DxvkMemoryAllocator::isUnifiedMemory() const {
++    return m_device->properties().core.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
++  }
++
++
+@@ -510,0 +516,3 @@
++
++    if (isUnifiedMemory())
++      chunkSize /= env::is32BitHostPlatform() ? 16u : 4u;
+--- a/src/dxvk/dxvk_memory.h
++++ b/src/dxvk/dxvk_memory.h
+@@ -384,0 +385,2 @@
++    bool isUnifiedMemory() const;
++
+--- a/dxvk.conf
++++ b/dxvk.conf
+@@ -66,3 +66,6 @@
+ # dxgi.maxDeviceMemory = 0
+ # dxgi.maxSharedMemory = 0
+-
++# Upper limit of a Vulkan memory chunk in MiB. 0 keeps the defaults.
++# Supported values: 0, or 4 and above; powers of two.
++# dxvk.maxMemoryChunkSize = 0
++
+--- a/src/d3d9/d3d9_common_texture.cpp
++++ b/src/d3d9/d3d9_common_texture.cpp
+@@ -310,5 +310,12 @@
+     if (imageInfo.tiling == VK_IMAGE_TILING_OPTIMAL && imageInfo.sharing.mode == DxvkSharedHandleMode::None)
+       imageInfo.layout = OptimizeLayout(imageInfo.usage);
+ 
++    if ((m_desc.Usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL))
++     && imageInfo.layout != VK_IMAGE_LAYOUT_GENERAL && imageInfo.sharing.mode == DxvkSharedHandleMode::None) {
++      imageInfo.stages &= ~(VK_PIPELINE_STAGE_TRANSFER_BIT | m_device->GetEnabledShaderStages());
++      imageInfo.stages |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
++      imageInfo.access &= ~(VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
++    }
++
+     // For some formats, we need to enable render target
+     // capabilities if available, but these should
+--- a/src/d3d9/d3d9_device.cpp
++++ b/src/d3d9/d3d9_device.cpp
+@@ -62,5 +62,9 @@
+     if (canSWVP)
+       Logger::info("D3D9DeviceEx: Using extended constant set for software vertex processing.");
+ 
++    const uint32_t vendor = m_dxvkDevice->adapter()->deviceProperties().vendorID;
++    m_tiler = vendor == 0x13b5u || vendor == 0x5143u || vendor == 0x1010u
++           || env::getEnvVar("DXVK_TILER") == "1";
++
+     g_dxsoNoClipDistance = !m_dxvkDevice->features().core.features.shaderClipDistance;  // Android port
+     if (m_dxvkDevice->instance()->extensions().extDebugUtils)
+@@ -4823,6 +4827,9 @@
+ 
+ 
+   void D3D9DeviceEx::FlushImplicit(BOOL StrongHint) {
++    if (m_tiler && !StrongHint)
++      return;
++
+     // Flush only if the GPU is about to go idle, in
+     // order to keep the number of submissions low.
+     uint32_t pending = m_dxvkDevice->pendingSubmissions();
+--- a/src/d3d9/d3d9_device.h
++++ b/src/d3d9/d3d9_device.h
+@@ -1153,5 +1153,6 @@
+ 
+     D3D9Adapter*                    m_adapter;
+     Rc<DxvkDevice>                  m_dxvkDevice;
++    bool                            m_tiler = false;
+ 
+     uint32_t                        m_frameLatency = DefaultFrameLatency;
+--- a/src/dxvk/dxvk_memory.cpp
++++ b/src/dxvk/dxvk_memory.cpp
+@@ -517,5 +517,8 @@
+     if (isUnifiedMemory())
+       chunkSize /= env::is32BitHostPlatform() ? 16u : 4u;
+ 
++    if (int32_t limit = m_device->config().maxMemoryChunkSize; limit > 0)
++      chunkSize = std::min(chunkSize, VkDeviceSize(limit) << 20);
++
+     // Reduce the chunk size on small heaps so
+     // we can at least fit in 15 allocations
+--- a/src/dxvk/dxvk_options.cpp
++++ b/src/dxvk/dxvk_options.cpp
+@@ -5,6 +5,7 @@
+   DxvkOptions::DxvkOptions(const Config& config) {
+     enableDebugUtils      = config.getOption<bool>    ("dxvk.enableDebugUtils",       false);
+     enableStateCache      = config.getOption<bool>    ("dxvk.enableStateCache",       true);
++    maxMemoryChunkSize    = config.getOption<int32_t> ("dxvk.maxMemoryChunkSize",     0);
+     disableAfbc           = config.getOption<Tristate>("dxvk.disableAfbc",            Tristate::Auto);
+     numCompilerThreads    = config.getOption<int32_t> ("dxvk.numCompilerThreads",     0);
+     useRawSsbo            = config.getOption<Tristate>("dxvk.useRawSsbo",             Tristate::Auto);
+--- a/src/dxvk/dxvk_options.h
++++ b/src/dxvk/dxvk_options.h
+@@ -14,6 +14,9 @@
+     /// Enable state cache
+     bool enableStateCache;
+ 
++    /// Upper limit of a memory chunk in MiB, 0 to keep the defaults.
++    int32_t maxMemoryChunkSize = 0;
++
+     /// Android port: turn Mali's AFBC image compression off (MUTABLE_FORMAT images). Auto: ARM's driver older than
+     /// 0x0b000000, whose AFBC images came out as noise (Mali-G57 / Immortalis-G715 on driver 0x09801000).
+     Tristate disableAfbc;
+--- a/src/dxvk/dxvk_unbound.cpp
++++ b/src/dxvk/dxvk_unbound.cpp
+@@ -172,5 +172,5 @@
+       case VK_IMAGE_VIEW_TYPE_CUBE:       return views->viewCube.ptr();
+       case VK_IMAGE_VIEW_TYPE_CUBE_ARRAY: return views->viewCubeArr.ptr();
+       case VK_IMAGE_VIEW_TYPE_3D:         return views->view3D.ptr();
+-      default:                            return nullptr;
++      default:                            return views->view2D.ptr();
+     }

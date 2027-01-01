@@ -1,9 +1,9 @@
 #!/bin/sh
-# Copies the game data the Android port needs to the phone (Android/data/com.outlastre.game/files/game):
+# Copies the game data the Android ports share from /sdcard/Outlast/game:
 # Binaries/Win32, OLGame, Engine, and the recompiled PhysX/APEX/audio DLLs from ~/outlast-re-data/extra -> game/extra.
 # Re-running continues: items already complete on the phone (same size) are skipped.
 G=~/outlast-re-data/game
-D=/sdcard/Android/data/com.outlastre.game/files/game
+D=/sdcard/Outlast/game
 set -e
 adb shell mkdir -p $D/Binaries $D/extra
 push() {  # local, remote

@@ -1,0 +1,88 @@
+name: Build checks
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK platform
+        run: sdkmanager "platforms;android-35"
+      - name: Check Python and shell syntax
+        run: |
+          python -m py_compile tools/prof_report.py
+          bash -n tools/autoplay.sh
+          sh -n tools/push_game.sh
+      - name: Compile Java sources
+        run: |
+          mkdir -p "$RUNNER_TEMP/java-classes"
+          javac -proc:none -Xlint:all \
+            -classpath "$ANDROID_HOME/platforms/android-35/android.jar" \
+            -d "$RUNNER_TEMP/java-classes" \
+            android/java/com/outlastre/game/LogSender.java
+
+  android-native:
+    runs-on: ubuntu-latest
+    env:
+      DEPS_ROOT: ${{ runner.temp }}/outlast-re-data/android-deps
+      VK11_ROOT: ${{ runner.temp }}/outlast-re-data/android-deps-vk11
+      VK11_SRC: ${{ runner.temp }}/outlast-re-data/dxvk19-src
+      VK110_SRC: ${{ runner.temp }}/outlast-re-data/dxvk110-src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+      - name: Install NDK and build tools
+        run: |
+          sdkmanager "ndk;28.2.13676358" "platforms;android-35"
+          sudo apt-get update
+          sudo apt-get install -y cmake meson ninja-build pkg-config
+      - name: Build SDL2 Android dependency
+        run: |
+          curl -fsSL https://github.com/libsdl-org/SDL/archive/refs/tags/release-2.30.11.tar.gz |
+            tar -xz -C "$RUNNER_TEMP"
+          cmake -S "$RUNNER_TEMP/SDL-release-2.30.11" -B "$RUNNER_TEMP/sdl-build" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF \
+            -DCMAKE_INSTALL_PREFIX="$DEPS_ROOT/arm64-v8a"
+          cmake --build "$RUNNER_TEMP/sdl-build" --parallel 2
+          cmake --install "$RUNNER_TEMP/sdl-build"
+      - name: Build DXVK 1.9 and 1.10 Android libraries
+        run: |
+          NDK="$ANDROID_HOME/ndk/28.2.13676358" DEPS_ROOT="$DEPS_ROOT" VK11_ROOT="$VK11_ROOT" VK11_SRC="$VK11_SRC" \
+            bash android/build-dxvk19.sh
+          NDK="$ANDROID_HOME/ndk/28.2.13676358" DEPS_ROOT="$DEPS_ROOT" VK11_ROOT="$VK11_ROOT" VK110_SRC="$VK110_SRC" \
+            bash android/build-dxvk110.sh
+      - name: Compile modified native sources
+        run: |
+          make -C src/native PLATFORM=android ABI=arm64-v8a NDK="$ANDROID_HOME/ndk/28.2.13676358" \
+            DEPS="$DEPS_ROOT/arm64-v8a" \
+            DXVK="$VK11_SRC/dxvk-native-native-1.9.2b" \
+            RUNTIME=../../third_party/x86recomp/runtime \
+            OUT=../../build/android-syntax \
+            ../../build/android-syntax/d3d9.o \
+            ../../build/android-syntax/kernel32.o \
+            ../../build/android-syntax/runtime.o \
+            ../../build/android-syntax/ue3_config.o
+      - name: Stage DXVK libraries
+        run: |
+          mkdir -p "$RUNNER_TEMP/dxvk-libs"
+          cp "$VK11_ROOT/arm64-v8a/lib/libdxvk_d3d9.so" \
+            "$RUNNER_TEMP/dxvk-libs/libdxvk_d3d9_19.so"
+          cp "$VK11_ROOT/arm64-v8a/lib/libdxvk_d3d9_110.so" "$RUNNER_TEMP/dxvk-libs/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-dxvk-libraries
+          path: ${{ runner.temp }}/dxvk-libs/*.so
+          if-no-files-found: error

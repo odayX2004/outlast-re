@@ -639,6 +639,7 @@ UINT g_skip_min_size = 512;                    // only textures at least this la
 bool g_decode_dxt = false;
 constexpr D3DFORMAT kAstc = D3DFORMAT(MAKEFOURCC('A', 'S', '4', '4'));
 bool g_astc = false;
+bool g_astc_dxt5 = false;
 bool g_decode_16bit = false;  // decode_16bit: DXT1 -> A1R5G5B5 (half the memory, but breaks models: off by default)
 
 bool IsDxt(D3DFORMAT f) {
@@ -713,7 +714,7 @@ TexAdapt PlanTexture(UINT w, UINT h, UINT levels, DWORD usage, D3DFORMAT format)
     if (a.decode && format == D3DFMT_DXT1) {
         if (g_astc) a.decode_format = kAstc;
         else if (g_decode_16bit) a.decode_format = D3DFMT_A1R5G5B5;
-    }
+    } else if (a.decode && format == D3DFMT_DXT5 && g_astc_dxt5) a.decode_format = kAstc;
     // Statistics: GPU memory of the top level as the guest asked for it and as created.
     static uint64_t count = 0, reduced = 0, decoded = 0, guest_bytes = 0, host_bytes = 0;
     UINT bb = BlockBytes(format);
@@ -737,7 +738,7 @@ TexAdapt PlanTexture(UINT w, UINT h, UINT levels, DWORD usage, D3DFORMAT format)
 
 // ---- DXT decoding into A8R8G8B8 (memory order B, G, R, A), decoders in dxt.h ----
 // decode_fast (default 1): vectorized decoder (bit-exact with the reference, tools/difftest/dxt_test.cpp).
-// decode_threads (default 0 on desktop, 3 on Android): big levels are split by block rows over a worker pool; the
+// decode_threads (default 0 on desktop, 2 on Android): big levels are split by block rows over a worker pool; the
 // render thread takes a share and waits, so the data is in place when UnlockRect returns.
 class DecodePool {
 public:
@@ -787,11 +788,11 @@ void DecodeDxt(D3DFORMAT f, const uint8_t* src, UINT pitch, UINT w, UINT h, uint
     const int mode = f == D3DFMT_DXT1 ? 1 : (f == D3DFMT_DXT2 || f == D3DFMT_DXT3) ? 3 : 5;
     static const bool fast = SettingInt("decode_fast", 1) != 0;
 #ifdef __ANDROID__
-    static const int threads = SettingInt("decode_threads", 3);
+    static const int threads = SettingInt("decode_threads", 2);
 #else
     static const int threads = SettingInt("decode_threads", 0);
 #endif
-    const bool astc = dst_format == kAstc;  // DXT1 only (PlanTexture)
+    const bool astc = dst_format == kAstc;
     if (!astc && (!fast || dst_format == D3DFMT_A1R5G5B5)) {
         dxt::DecodeRef(mode, src, pitch, w, h, dst, dst_pitch, dst_format == D3DFMT_A1R5G5B5);
         return;
@@ -802,12 +803,20 @@ void DecodeDxt(D3DFORMAT f, const uint8_t* src, UINT pitch, UINT w, UINT h, uint
         const int parts = threads + 1;
         pool.Run(parts, [&](int i) {
             const UINT first = UINT(uint64_t(bh) * i / parts), last = UINT(uint64_t(bh) * (i + 1) / parts);
-            if (astc) dxt_astc::Rows<1>(src + first * pitch, pitch, w, (last - first) * 4, dst + size_t(first) * dst_pitch, dst_pitch);
+            if (astc) {
+                if (mode == 5) dxt_astc::Rows<5>(src + first * pitch, pitch, w, (last - first) * 4,
+                                                  dst + size_t(first) * dst_pitch, dst_pitch);
+                else dxt_astc::Rows<1>(src + first * pitch, pitch, w, (last - first) * 4,
+                                       dst + size_t(first) * dst_pitch, dst_pitch);
+            }
             else dxt::DecodeRows(mode, src, pitch, w, h, dst, dst_pitch, first, last);
         });
         return;
     }
-    if (astc) dxt_astc::Rows<1>(src, pitch, w, h, dst, dst_pitch);
+    if (astc) {
+        if (mode == 5) dxt_astc::Rows<5>(src, pitch, w, h, dst, dst_pitch);
+        else dxt_astc::Rows<1>(src, pitch, w, h, dst, dst_pitch);
+    }
     else dxt::Decode(mode, src, pitch, w, h, dst, dst_pitch);
 }
 
@@ -961,8 +970,10 @@ void x_Direct3DCreate9(Ctx* c) {
         // Fails with a DXVK without AS44 (the 1.x fallbacks) and on GPUs without ASTC: DXT1 is then decoded as before.
         g_astc = g_decode_dxt && SettingInt("decode_astc", 1) != 0 &&
                  SUCCEEDED(d3d->CheckDeviceFormat(0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, 0, D3DRTYPE_TEXTURE, kAstc));
+        g_astc_dxt5 = g_astc && SettingInt("decode_astc_dxt5", 1) != 0;
         Log("GPU BC (DXT) textures: %s, decoding %s%s", bc ? "supported" : "not supported", g_decode_dxt ? "on" : "off",
-            g_astc ? " (DXT1 as ASTC)" : g_decode_dxt && g_decode_16bit ? " (DXT1 as 16-bit)" : "");
+            g_astc_dxt5 ? " (DXT1+DXT5 as ASTC)" : g_astc ? " (DXT1 as ASTC)" :
+            g_decode_dxt && g_decode_16bit ? " (DXT1 as 16-bit)" : "");
     }
     Return(c, Wrap(d3d), 1);
 }

@@ -575,7 +575,12 @@ K(VirtualAlloc) {
 }
 K(VirtualFree) {
     if ((Arg(c, 2) & 0x4000) && Arg(c, 1)) memset(Ptr<void>(Arg(c, 0)), 0, Arg(c, 1));  // MEM_DECOMMIT: committing again gives zeroed pages
-    if (Arg(c, 2) & 0x8000) PageFree(Arg(c, 0));  // MEM_RELEASE
+    if (Arg(c, 2) & 0x8000) {
+        static const bool trace = SettingInt("trace_vfree", 0) != 0;
+        if (trace && Arg(c, 0) >= 0x40000000u)
+            Log("VirtualFree(%08x, %x, %x)", Arg(c, 0), Arg(c, 1), Arg(c, 2));
+        PageFree(Arg(c, 0));  // MEM_RELEASE
+    }
     Return(c, 1, 3);
 }
 K(GetProcessHeap) { Return(c, 0x00ee0000u); }
@@ -736,6 +741,8 @@ ImportRegistrar g_nested(kNested);
 // Returns true when a handler resumed execution (ExceptionContinueExecution): the caller's return was set up.
 bool DispatchSeh(Ctx* c, uint32_t code) {
     const uint32_t saved_esp = c->esp, flags = Arg(c, 1), nargs = std::min(Arg(c, 2), 15u), args = Arg(c, 3);
+    const uint32_t from = R32(saved_esp);
+    const auto t0 = std::chrono::steady_clock::now();
     static int logged = 0;
     if (code == 0xe06d7363u && logged++ < 8) LogCxxThrow(c);
     const uint32_t rec = SehScratch(c), ctxr = rec + 0x60, disp = rec + 0x330;
@@ -766,6 +773,8 @@ bool DispatchSeh(Ctx* c, uint32_t code) {
     }
     c->esp = saved_esp;
     if (resumed) Return(c, 0, 4);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    if (ms >= 50.0) Log("perf: slow SEH %08x from %08x took %.1f ms (handled=%d)", code, from, ms, resumed);
     return resumed;
 }
 }  // namespace

@@ -23,7 +23,7 @@ import java.util.zip.ZipOutputStream;
 /** "Send logs": zips everything needed to debug a report and opens the share sheet (Telegram, mail, ...). Also the
  *  provider that hands the zip to the receiving app (no androidx here, so no FileProvider). */
 public class LogSender extends ContentProvider {
-    static final String AUTHORITY = "com.outlastre.game.logs";
+    static final String AUTHORITY = "com.outlastre.mali.logs";
     static final String ZIP = "outlast-logs.zip";
 
     static void send(Context ctx) {

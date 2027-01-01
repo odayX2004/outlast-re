@@ -20,11 +20,33 @@ statically recompiled from x86 to C and runs natively on arm64, with a small Win
      `PhysXExtensions.dll`, `PhysXLoader.dll`, `NxCharacter.dll`, `APEX_Clothing_x86.dll`,
      `APEX_Destructible_x86.dll`, `ApexFramework_x86.dll`, `libogg.dll`, `libvorbis.dll`, `libvorbisfile.dll`;
      plus `msvcr100.dll` and `msvcp100.dll` (32-bit Visual C++ 2010, `C:\Windows\SysWOW64`)
-3. Put the `game` folder in `Outlast/` on the phone's storage (or `Android/data/com.outlastre.game/files/`).
+3. Put the `game` folder in `Outlast/` on the phone's storage (`/sdcard/Outlast`, shared with the original APK) or in the app-specific files folder.
 4. Start the app and tap **Check again**.
 
 The gear button in the game opens the settings (resolution, upscaling, language). Logs for bug reports:
 the **Send logs** button in the settings.
+
+## Recommended Galaxy A32 4G settings
+
+For the Samsung Galaxy A32 4G (`SM-A325F`, Helio G80 / Mali-G52 MC2), add this to `outlastre.ini`:
+
+```ini
+ue3_quality=0
+ue3_no_shadows=1
+decode_astc=1
+decode_astc_dxt5=1
+decode_threads=2
+lookup_hot_bits=14
+render_height=480
+texture_skip_mips=2
+fps_limit=24
+battery_saver=0
+occl_wait_ms=0
+max_aniso=1
+```
+
+ASTC 4x4 avoids expanding DXT textures to full-size RGBA on this GPU, while the 480p/24 fps preset targets
+consistent performance and memory use. Keep `decode_16bit` disabled; it can make character models disappear.
 
 ## Building
 

@@ -278,3 +278,63 @@ diff -ruN a/src/wsi/sdl2/wsi_presenter_sdl2.cpp b/src/wsi/sdl2/wsi_presenter_sdl
      return SDL_Vulkan_CreateSurface(window, vki->instance(), pSurface)
           ? VK_SUCCESS
           : VK_ERROR_OUT_OF_HOST_MEMORY;
+
+--- a/src/d3d9/d3d9_device.cpp
++++ b/src/d3d9/d3d9_device.cpp
+@@ -3875,0 +3876 @@
++    enabled.core.features.textureCompressionASTC_LDR = supported.core.features.textureCompressionASTC_LDR;
+--- a/src/d3d9/d3d9_format.cpp
++++ b/src/d3d9/d3d9_format.cpp
+@@ -223,0 +224,5 @@
++      case D3D9Format::AS44: return {
++        VK_FORMAT_ASTC_4x4_UNORM_BLOCK,
++        VK_FORMAT_ASTC_4x4_SRGB_BLOCK,
++        VK_IMAGE_ASPECT_COLOR_BIT };
++
+--- a/src/d3d9/d3d9_format.h
++++ b/src/d3d9/d3d9_format.h
+@@ -83,0 +84 @@
++    AS44 = MAKEFOURCC('A', 'S', '4', '4'),
+--- a/src/d3d9/d3d9_names.cpp
++++ b/src/d3d9/d3d9_names.cpp
+@@ -76,0 +77 @@
++      ENUM_NAME(D3D9Format::AS44);
+--- a/src/dxvk/dxvk_format.cpp
++++ b/src/dxvk/dxvk_format.cpp
+@@ -5 +5 @@
+-  const std::array<DxvkFormatInfo, 152> g_formatInfos = {{
++  const std::array<DxvkFormatInfo, 154> g_formatInfos = {{
+@@ -558,0 +559,11 @@
++    // VK_FORMAT_ASTC_4x4_UNORM_BLOCK
++    { 16, VK_IMAGE_ASPECT_COLOR_BIT,
++      DxvkFormatFlag::BlockCompressed,
++      VkExtent3D { 4, 4, 1 } },
++
++    // VK_FORMAT_ASTC_4x4_SRGB_BLOCK
++    { 16, VK_IMAGE_ASPECT_COLOR_BIT,
++      DxvkFormatFlags(
++        DxvkFormatFlag::BlockCompressed,
++        DxvkFormatFlag::ColorSpaceSrgb),
++      VkExtent3D { 4, 4, 1 } },
+@@ -562 +573 @@
+-  const std::array<std::pair<VkFormat, VkFormat>, 4> g_formatGroups = {{
++  const std::array<std::pair<VkFormat, VkFormat>, 5> g_formatGroups = {{
+@@ -566,0 +578 @@
++    { VK_FORMAT_ASTC_4x4_UNORM_BLOCK,       VK_FORMAT_ASTC_4x4_SRGB_BLOCK       },
+--- a/src/dxvk/dxvk_memory.cpp
++++ b/src/dxvk/dxvk_memory.cpp
+@@ -425,0 +426,5 @@
++  bool DxvkMemoryAllocator::isUnifiedMemory() const {
++    return m_device->properties().core.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
++  }
++
++
+@@ -438,0 +444,3 @@
++
++    if (isUnifiedMemory())
++      chunkSize /= env::is32BitHostPlatform() ? 16u : 4u;
+--- a/src/dxvk/dxvk_memory.h
++++ b/src/dxvk/dxvk_memory.h
+@@ -325,0 +326,2 @@
++    bool isUnifiedMemory() const;
++

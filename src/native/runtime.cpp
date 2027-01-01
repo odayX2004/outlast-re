@@ -42,15 +42,15 @@ struct HashSlot {
 };
 HashSlot* g_hash = nullptr;
 // Recent targets, direct mapped: (va << 32 | code offset of the function from RecompLookup) words, one relaxed
-// 64-bit load/store between threads. Setting lookup_hot_bits (default 12 = 32 KiB, up to 16): ~2000 hot targets
-// collide a lot in 4096 entries; each miss is a probe into the 4 MiB table.
+// 64-bit load/store between threads. Setting lookup_hot_bits (default 14 = 128 KiB, up to 16): ~2000 hot targets
+// collide less often in 16384 entries; each miss is a probe into the 4 MiB table.
 uint64_t g_hot[1u << 16];
 uint32_t g_hot_shift = 20;
 
 uint32_t HashOf(uint32_t va) { return (va * 2654435761u) >> (32 - kHashBits); }
 
 void BuildHash() {
-    g_hot_shift = 32 - uint32_t(std::min(16, std::max(8, SettingInt("lookup_hot_bits", 12))));
+    g_hot_shift = 32 - uint32_t(std::min(16, std::max(8, SettingInt("lookup_hot_bits", 14))));
     g_hash = static_cast<HashSlot*>(calloc(size_t(1) << kHashBits, sizeof(HashSlot)));
     for (uint32_t i = 0; i < g_recomp_count; ++i) {
         uint32_t h = HashOf(g_recomp_table[i].va);

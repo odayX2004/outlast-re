@@ -1,7 +1,7 @@
 // UE3 reads its quality and memory budgets from the user's ini files (Documents\My Games\Outlast\OLGame\Config,
 // i.e. native_c/... on the host) and rewrites them on exit. Before the guest starts we patch the keys the phone must
 // not leave at PC values: render size, shadows, post effects, anisotropy and the texture streaming pool.
-// ue3_quality (outlastre.ini): 0 = by RAM (Android default), 1 low, 2 medium, 3 high, -1 = leave the game's own.
+// ue3_quality (outlastre.ini): 0 = by RAM (Android default), 1 = balanced visuals, 2 medium, 3 high, -1 = game's own.
 #include <sys/stat.h>
 #include <sys/sysinfo.h>
 #include <unistd.h>
@@ -50,6 +50,17 @@ void Put(Lines& f, const std::string& section, const std::string& key, const std
     }
 }
 
+#ifdef __ANDROID__
+void PutOrCreateSection(Lines* f, const std::string& section, const std::string& key, const std::string& value) {
+    const std::string header = "[" + section + "]";
+    if (std::find(f->begin(), f->end(), header) == f->end()) {
+        if (!f->empty() && !f->back().empty()) f->push_back("");
+        f->push_back(header);
+    }
+    Put(*f, section, key, value);
+}
+#endif
+
 // Value of key in [section] as the engine merges the file: the last copy wins. Empty if absent.
 std::string Get(const Lines& f, const std::string& section, const std::string& key) {
     std::string v;
@@ -77,17 +88,47 @@ void Write(const std::string& path, const Lines& f) {
     for (const auto& s : f) out << s << "\r\n";
 }
 
+bool SetTextureMipFilter(std::string* line, const char* filter) {
+    std::string lower = *line;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char ch) { return char(tolower(ch)); });
+    if (lower.find("texturegroup_") == std::string::npos) return false;
+    const size_t open = line->find('('), close = line->rfind(')');
+    if (open == std::string::npos || close == std::string::npos || close <= open) return false;
+    const size_t key = lower.find("mipfilter", open);
+    if (key != std::string::npos && key < close) {
+        const size_t equal = line->find('=', key);
+        if (equal == std::string::npos || equal >= close) return false;
+        size_t end = line->find_first_of(",)", equal + 1);
+        if (end == std::string::npos || end > close) end = close;
+        if (line->compare(equal + 1, end - equal - 1, filter) == 0) return false;
+        line->replace(equal + 1, end - equal - 1, filter);
+    } else {
+        line->insert(close, std::string(",MipFilter=") + filter);
+    }
+    return true;
+}
+
+bool SetTextureMipFilter(Lines* f, int mode) {
+    if (mode != 1 && mode != 2) return false;
+    const char* filter = mode == 1 ? "Point" : "Linear";
+    bool changed = false;
+    for (auto& line : *f) changed |= SetTextureMipFilter(&line, filter);
+    return changed;
+}
+
 struct Preset {
     int pool_mb, aniso, shadow, dominant_shadow, detail;
     const char* post;  // MotionBlur, AmbientOcclusion, LightShafts, FXAA, high quality materials
 };
-// The base ini is the PC "high" (aniso 4, shadows 1120/1344, pool 160). The streaming pool is texture memory the
-// engine may fill before it drops mips: it follows the RAM tier because DXT-decoded textures live in it.
+// The base ini is the PC "high" (aniso 4, shadows 1120/1344, pool 160). Keep the 32-bit guest's pool at 640 MB
+// rather than following host RAM: its address space is only 2 GB and decoded textures also use that budget.
 const Preset kPresets[] = {
-    {160, 2, 512, 512, 0, "00001"},    // low: <= 6.5 GB RAM
-    {256, 4, 768, 1024, 1, "00011"},   // medium: <= 9.5 GB
-    {384, 8, 1120, 1344, 2, "10111"},  // high
+    {640, 2, 512, 512, 0, "00001"},    // low: <= 6.5 GB RAM
+    {640, 4, 768, 1024, 1, "00011"},   // medium: <= 9.5 GB
+    {640, 8, 1120, 1344, 2, "10111"},  // high
 };
+const Preset kQualityOne = {640, 2, 512, 512, 1, "11111"};
 
 }  // namespace
 
@@ -142,14 +183,48 @@ void ApplyUe3Config(int width, int height) {
 #else
     const int q = SettingInt("ue3_quality", -1);
 #endif
+#ifndef __ANDROID__
     if (q < 0) return;
+#endif
     std::string cfg = g_data_dir ? std::string(g_data_dir) + "/native_c" : "native_c";
     mkdir(cfg.c_str(), 0775);
     for (const char* part : {"/Users", "/Player", "/Documents", "/My Games", "/Outlast", "/OLGame", "/Config"}) {
         cfg += part;
         mkdir(cfg.c_str(), 0775);
     }
-    int level = q ? std::min(q, 3) - 1 : 0;
+#ifdef __ANDROID__
+    Lines e;
+    const std::string eng = cfg + "/OLEngine.ini";
+    Read(eng, &e);
+    PutOrCreateSection(&e, "Engine.Engine", "bAllowOcclusionQueries", "False");
+    PutOrCreateSection(&e, "Engine.Engine", "TimeBetweenPurgingPendingKillObjects", "3600");
+    PutOrCreateSection(&e, "Engine.Engine", "bEnableOnScreenDebugMessages", "False");
+    PutOrCreateSection(&e, "Engine.Engine", "DoBeacon", "False");
+    PutOrCreateSection(&e, "Core.System", "LogTimes", "False");
+    PutOrCreateSection(&e, "TextureStreaming", "PoolSize", "640");
+    Write(eng, e);
+#endif
+
+    const int mip_filter = SettingInt("ue3_mip_filter", 0);  // 0: keep the game's filter, 1: point, 2: linear
+    const std::string sys = cfg + "/OLSystemSettings.ini";
+    if (q < 0) {
+        if (mip_filter == 1 || mip_filter == 2) {
+            Lines f;
+            if (!Read(sys, &f)) {
+                Lines defaults, def;
+                const std::string game = g_game_dir ? g_game_dir : ".";
+                if (Read(game + "/Engine/Config/BaseSystemSettings.ini", &defaults) &&
+                    Read(game + "/OLGame/Config/DefaultSystemSettings.ini", &def)) {
+                    defaults.insert(defaults.end(), std::find(def.begin(), def.end(), "[SystemSettings]"), def.end());
+                    f = std::move(defaults);
+                }
+            }
+            if (SetTextureMipFilter(&f, mip_filter)) Write(sys, f);
+        }
+        return;
+    }
+
+    int level = q ? (q == 1 ? 1 : std::min(q, 3) - 1) : 0;
     if (!q) {
         struct sysinfo si{};
         const uint64_t ram = sysinfo(&si) == 0 ? uint64_t(si.totalram) * si.mem_unit : 0;
@@ -158,10 +233,10 @@ void ApplyUe3Config(int width, int height) {
         level = std::min(level, DeviceTier() == 0 ? 0 : 1);
         Log("ue3 ini: %llu MB RAM -> quality %d", (unsigned long long)(ram >> 20), level + 1);
     }
-    const Preset& p = kPresets[level];
+    const bool auto_low = q == 0 && level == 0;
+    const Preset& p = q == 1 ? kQualityOne : kPresets[level];
 
     Lines f;
-    const std::string sys = cfg + "/OLSystemSettings.ini";
     // Builds of 2026-12-06 and 2026-12-08 wrote effects off into this file (DOF, FXAA, distortion, lens flares, ...)
     // and the game kept them: once, start again from the game's Base + Default values.
     if (access((cfg + "/.ini_rev3").c_str(), F_OK) != 0) {
@@ -180,6 +255,7 @@ void ApplyUe3Config(int width, int height) {
     }
     defaults.insert(defaults.end(), std::find(def.begin(), def.end(), "[SystemSettings]"), def.end());
     if (!Read(sys, &f)) f = defaults;  // first start: the engine would write this file from Base + Default
+    SetTextureMipFilter(&f, mip_filter);
     Put(f, "SystemSettings", "ResX", std::to_string(width));
     Put(f, "SystemSettings", "ResY", std::to_string(height));
     Put(f, "SystemSettings", "Fullscreen", "False");
@@ -207,36 +283,28 @@ void ApplyUe3Config(int width, int height) {
             const std::string v = Get(defaults, "SystemSettings", k);  // not the bucket's: those are the low tiers
             if (!v.empty()) Put(f, s, k, v);
         }
-        if (level < 2) {
+        if (auto_low) {
             for (const char* k : {"Distortion", "FilteredDistortion", "LensFlares", "AllowRadialBlur",
                                   "bAllowWholeSceneDominantShadows", "SHSecondaryLighting"})
                 Put(f, s, k, "False");
             for (const char* k : {"DropParticleDistortion", "bAllowDownsampledTranslucency", "CompositeDynamicLights"})
                 Put(f, s, k, "True");
         }
-        if (level == 0) {
+        if (auto_low) {
             for (const char* k : {"DepthOfField", "Bloom", "bEnableForegroundShadowsOnWorld",
                                   "AllowImageReflectionShadowing", "MobileModShadows"})
                 Put(f, s, k, "False");
             Put(f, s, "ShadowFilterRadius", "1");
-            if (SettingInt("ue3_no_shadows", 0) != 0) {
-                Put(f, s, "DynamicShadows", "False");
-                Put(f, s, "LightEnvironmentShadows", "False");
-            }
+        }
+        if (SettingInt("ue3_no_shadows", 0) != 0) {
+            Put(f, s, "DynamicShadows", "False");
+            Put(f, s, "LightEnvironmentShadows", "False");
         }
     }
     Write(sys, f);
 
-    // The pool lives in the engine ini, which exists only after the first run (the engine builds it from more files).
-    Lines e;
-    const std::string eng = cfg + "/OLEngine.ini";
-    const bool have_engine_ini = Read(eng, &e);
-    if (have_engine_ini) {
-        Put(e, "TextureStreaming", "PoolSize", std::to_string(p.pool_mb));
-        Write(eng, e);
-    }
-    Log("ue3 ini: %dx%d, aniso %d, shadows %d/%d, detail %d, post %s, texture pool %d MB%s", width, height, p.aniso, p.shadow,
-        p.dominant_shadow, p.detail, p.post, p.pool_mb, have_engine_ini ? "" : " (OLEngine.ini not written yet, 160)");
+    Log("ue3 ini: %dx%d, aniso %d, shadows %d/%d, detail %d, post %s, texture pool %d MB", width, height, p.aniso,
+        p.shadow, p.dominant_shadow, p.detail, p.post, p.pool_mb);
 }
 
 }  // namespace native

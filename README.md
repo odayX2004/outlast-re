@@ -41,20 +41,24 @@ render_height=480
 texture_skip_mips=1
 fps_limit=24
 battery_saver=1
-occl_wait_ms=2
-max_aniso=1
-dxvk_version=110
-dxvk_config=dxvk.maxMemoryChunkSize=16
+occl_wait_ms=0
+ue3_mip_filter=2
+max_aniso=2
+dxvk_version=19
+dxvk_config=dxvk.maxMemoryChunkSize=32
 ```
 
-ASTC 4x4 cuts texture RAM and bandwidth by 4x, so `texture_skip_mips=1` keeps sharper original textures; use `2` only
-if memory is tight. `battery_saver=1` reduces heat and battery use; if it stutters on Helio G80, try
-`battery_saver=0`, `big_cores=1`, `render_top_cores=1`, and `dxvk_big_cores=0` to keep main/render on A75 while DXVK
-workers stay cooler on A55 cores.
-DXVK 1.10 enables D3D9DeviceMutex, noSwizzleFormats, AS44, m_tiler, the barrier split, and maxMemoryChunkSize; it falls
-back to 1.9 automatically if it crashes before frame 300. `occl_wait_ms=2` keeps occlusion culling enabled to save
-Mali GPU work. Keep `decode_16bit` disabled; it breaks character models. For emergency low-end fallback only, use
-`ue3_quality=0` and `ue3_no_shadows=1`.
+`ue3_quality=-1` preserves the game's original lighting and effects; `ue3_quality=0` is the automatic low preset and
+`ue3_no_shadows=1` is an opt-in emergency fallback only. `ue3_mip_filter=2` selects linear mip filtering for the
+primary texture groups (`0` preserves the game's setting, `1` selects point). ASTC 4x4 cuts texture RAM and bandwidth
+by 4x, so `texture_skip_mips=1` keeps sharper original textures; use `2` if memory is tight, especially on builds
+without DXT5-to-ASTC support. Keep `decode_16bit` disabled; it breaks character models.
+
+`battery_saver=1` reduces heat and battery use; if it stutters on Helio G80, use the balanced alternative:
+`battery_saver=0`, `big_cores=1`, `render_top_cores=1`, and `dxvk_big_cores=0` (main/render on A75; DXVK workers on A55).
+`occl_wait_ms=0` avoids blocking the render thread on unfinished occlusion queries. Keep the 32-bit guest's
+`PoolSize=640`; do not raise it to `1536` MB with its 2.0 GB virtual address space. Leave
+`bEnableMouseSmoothing=false` in `OLInput.ini` for responsive controls.
 
 ## Building
 

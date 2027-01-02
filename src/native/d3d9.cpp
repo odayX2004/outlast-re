@@ -1464,11 +1464,11 @@ M(IDirect3DQuery9, GetData) {
         r = S_OK;
     }
     // Occlusion queries: UE3 spins on last frame's results, so the render thread waited for the GPU each frame (the
-    // hitch probe showed GetData at up to 76% of 50-100 ms frames). After occl_wait_ms (Android default 2) without a
+    // hitch probe showed GetData at up to 76% of 50-100 ms frames). After occl_wait_ms (Android default 0) without a
     // result the query answers "visible": the object is drawn and the depth test hides what is covered, so the
     // picture is the same; only culling of that one object is skipped for a frame.
 #ifdef __ANDROID__
-    static const int occl_wait_ms = SettingInt("occl_wait_ms", 2);
+    static const int occl_wait_ms = SettingInt("occl_wait_ms", 0);
 #else
     static const int occl_wait_ms = SettingInt("occl_wait_ms", -1);
 #endif

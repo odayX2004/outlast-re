@@ -321,6 +321,23 @@ diff -ruN a/src/wsi/sdl2/wsi_presenter_sdl2.cpp b/src/wsi/sdl2/wsi_presenter_sdl
 +  const std::array<std::pair<VkFormat, VkFormat>, 5> g_formatGroups = {{
 @@ -566,0 +578 @@
 +    { VK_FORMAT_ASTC_4x4_UNORM_BLOCK,       VK_FORMAT_ASTC_4x4_SRGB_BLOCK       },
+--- a/dxvk.conf
++++ b/dxvk.conf
+@@ -67,0 +68,4 @@
++# Upper limit of a Vulkan memory chunk in MiB. 0 keeps the defaults.
++# Supported values: 0, or 4 and above; powers of two.
++# dxvk.maxMemoryChunkSize = 0
++
+--- a/src/dxvk/dxvk_options.cpp
++++ b/src/dxvk/dxvk_options.cpp
+@@ -8,0 +9 @@
++    maxMemoryChunkSize    = config.getOption<int32_t> ("dxvk.maxMemoryChunkSize",     0);
+--- a/src/dxvk/dxvk_options.h
++++ b/src/dxvk/dxvk_options.h
+@@ -12,0 +13,3 @@
++    /// Upper limit of a memory chunk in MiB, 0 to keep the defaults.
++    int32_t maxMemoryChunkSize = 0;
++
 --- a/src/dxvk/dxvk_memory.cpp
 +++ b/src/dxvk/dxvk_memory.cpp
 @@ -425,0 +426,5 @@
@@ -329,10 +346,13 @@ diff -ruN a/src/wsi/sdl2/wsi_presenter_sdl2.cpp b/src/wsi/sdl2/wsi_presenter_sdl
 +  }
 +
 +
-@@ -438,0 +444,3 @@
+@@ -438,0 +444,6 @@
 +
 +    if (isUnifiedMemory())
 +      chunkSize /= env::is32BitHostPlatform() ? 16u : 4u;
++
++    if (int32_t limit = m_device->config().maxMemoryChunkSize; limit > 0)
++      chunkSize = std::min(chunkSize, VkDeviceSize(limit) << 20);
 --- a/src/dxvk/dxvk_memory.h
 +++ b/src/dxvk/dxvk_memory.h
 @@ -325,0 +326,2 @@

@@ -181,7 +181,7 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
                 new int[] {50, 75, 100, 150, 200}, false),
         new Setting("Инверсия Y", "ui_invert", new String[] {"Выкл", "Вкл"}, new int[] {0, 1}, false),
         // 0: by RAM (ue3_config.cpp patches the game's ini); -1: the ini is left as the game wrote it
-        new Setting("Графика игры", "ue3_quality", new String[] {"Авто", "Низкая", "Средняя", "Высокая", "Из меню игры"},
+        new Setting("Графика игры", "ue3_quality", new String[] {"Авто", "Сбалансированная", "Средняя", "Высокая", "Из меню игры"},
                 new int[] {0, 1, 2, 3, -1}, true),
         new Setting("Язык", "ui_lang", new String[] {"Русский", "English"}, new int[] {0, 1}, false),
         new Setting("Язык игры", "game_lang", new String[] {"Русский", "English"}, new int[] {0, 1}, true),
